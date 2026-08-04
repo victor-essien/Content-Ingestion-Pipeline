@@ -38,8 +38,7 @@ _HEAVY_SCRIPT_BYTES_THRESHOLD = 5000  # bytes of inline/script content considere
 class _RobotsCache:
     parsers: dict[str, urllib.robotparser.RobotFileParser]
 
-
-def _looks_js_rendered(html: str) -> bool:
+def _looks_jss_rendered(html: str) -> bool:
     """Cheap heuristic: mostly-empty <body> text with a large <script> payload."""
     from bs4 import BeautifulSoup
 
@@ -49,6 +48,32 @@ def _looks_js_rendered(html: str) -> bool:
     script_bytes = sum(len(tag.get_text() or "") for tag in soup.find_all("script"))
 
     return len(body_text) < _SMALL_BODY_TEXT_THRESHOLD and script_bytes > _HEAVY_SCRIPT_BYTES_THRESHOLD
+def looks_js_rendered(html: str) -> bool:
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "lxml")
+    body = soup.body
+
+    if not body:
+        return False
+
+    body_text = body.get_text(" ", strip=True)
+
+    # Few visible words?
+    little_text = len(body_text) < 100
+
+    # Typical SPA root containers
+    root = (
+        soup.find(id="root")
+        or soup.find(id="app")
+        or soup.find(attrs={"data-reactroot": True})
+    )
+
+    # External JS bundles
+    external_scripts = len(soup.find_all("script", src=True))
+
+    return little_text and (
+        root is not None or external_scripts >= 2
+    )
 
 
 def _content_hash(markdown: str | None) -> str | None:
@@ -161,8 +186,12 @@ async def _fetch_one(
             )
 
         html = resp.text
-
-        if _looks_js_rendered(html):
+        # print(looks_js_rendered(html))
+        # rendered = await _fetch_with_playwright(url, timeout)
+        # print('rendeered',rendered)
+        # markdown, title, meta_description = clean_html_to_markdown(rendered)
+        # print('markdown', markdown)
+        if looks_js_rendered(html):
             rendered = await _fetch_with_playwright(url, timeout)
             if rendered is not None:
                 html = rendered
